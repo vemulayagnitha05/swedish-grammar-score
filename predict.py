@@ -10,7 +10,7 @@ from pathlib import Path
 import torch
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-# Replace with the published Hugging Face model repo ID before final submission.
+# Published fine-tuned checkpoint (https://huggingface.co/vemulayagnitha05/swedish-grammar-score).
 HF_MODEL_ID = "vemulayagnitha05/swedish-grammar-score"
 LOCAL_FALLBACK_DIR = Path(__file__).resolve().parent / "outputs" / "kb-bert-swedish-grammaticality"
 
@@ -155,6 +155,30 @@ def score_texts(
     return final_scores
 
 
+def load_records(path: Path) -> list[dict]:
+    """Read and validate input JSONL records of the form {"id": ..., "text": "..."}.
+
+    Fails fast (before model loading) with the offending line number instead of a raw traceback.
+    `utf-8-sig` transparently accepts files with a UTF-8 byte-order mark (common on Windows).
+    """
+    records: list[dict] = []
+    with path.open("r", encoding="utf-8-sig") as f:
+        for line_no, line in enumerate(f, start=1):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise SystemExit(f"{path}:{line_no}: invalid JSON ({exc.msg}).") from None
+            if not isinstance(rec, dict) or "id" not in rec or "text" not in rec:
+                raise SystemExit(f'{path}:{line_no}: each record must be an object with "id" and "text".')
+            if not isinstance(rec["text"], str):
+                raise SystemExit(f'{path}:{line_no}: "text" must be a string, got {type(rec["text"]).__name__}.')
+            records.append(rec)
+    return records
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Score grammatical correctness of Swedish texts.")
     parser.add_argument("--input", required=True, type=Path, help="Input JSONL path.")
@@ -164,12 +188,7 @@ def main() -> None:
     parser.add_argument("--device", type=str, default="auto", help="Device: auto, cpu, mps, or cuda.")
     args = parser.parse_args()
 
-    records: list[dict] = []
-    with args.input.open("r", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if line:
-                records.append(json.loads(line))
+    records = load_records(args.input)
 
     model_source = resolve_model_source(args.model)
     scores = score_texts(

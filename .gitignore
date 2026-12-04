@@ -7,7 +7,9 @@ __pycache__/
 outputs/
 checkpoints/
 data_cache/
-data_processed/
+data_processed/*
+!data_processed/test_120_input.jsonl
+!data_processed/test_120_labels.jsonl
 *.joblib
 scores.jsonl
 
