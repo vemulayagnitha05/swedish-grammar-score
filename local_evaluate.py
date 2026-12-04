@@ -1,4 +1,4 @@
-"""Local evaluation harness matching the interviewer's evaluate.py contract."""
+"""Run the prediction script and report accuracy and throughput metrics."""
 
 from __future__ import annotations
 

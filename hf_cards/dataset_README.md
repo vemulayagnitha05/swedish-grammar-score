@@ -2,7 +2,7 @@
 language:
 - sv
 license: cc-by-sa-4.0
-pretty_name: Swedish Grammaticality Scoring Mix (DaLAJ-GED + Wikipedia corruptions)
+pretty_name: Swedish Grammaticality Scoring Dataset
 size_categories:
 - 10K<n<100K
 task_categories:
@@ -16,80 +16,90 @@ tags:
 - swedish
 ---
 
-# Swedish Grammaticality Scoring Mix
+# Swedish Grammaticality Scoring Dataset
 
-Swedish texts paired with continuous grammaticality targets in [0, 1], built to train and evaluate the model [vemulayagnitha05/swedish-grammar-score](https://huggingface.co/vemulayagnitha05/swedish-grammar-score).
+This dataset contains Swedish sentences and paragraphs with target scores from 0 to 1. It was prepared for training and evaluating the [Swedish Grammaticality Scorer](https://huggingface.co/vemulayagnitha05/swedish-grammar-score).
 
-- Construction code: https://github.com/vemulayagnitha05/swedish-grammar-score (`src/build_dataset.py`, `src/corruptions.py`, seed 42)
-- License: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). See [Sources, attribution and license](#sources-attribution-and-license).
+The scores are constructed from source labels and rule-based corruption operations. They are not ratings collected from human annotators. This distinction matters when interpreting model performance.
+
+Load the dataset with:
 
 ```python
 from datasets import load_dataset
-ds = load_dataset("vemulayagnitha05/swedish-grammar-score-data")
+
+dataset = load_dataset("vemulayagnitha05/swedish-grammar-score-data")
 ```
 
-## Splits
+The construction code is in the [GitHub repository](https://github.com/vemulayagnitha05/swedish-grammar-score), mainly `src/build_dataset.py` and `src/corruptions.py`. The build uses seed 42.
 
-| Split | Rows | dalaj_real | dalaj_paragraph | wiki_clean | wiki_synth |
+## Splits and sources
+
+| Split | Total rows | DaLAJ sentences | DaLAJ paragraphs | Clean Wikipedia | Corrupted Wikipedia |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| train | 67,187 | 35,231 | 7,000 | 10,052 | 14,904 |
-| validation | 7,371 | 4,655 | 800 | 963 | 953 |
-| test | 7,085 | 4,326 | 800 | 985 | 974 |
+| Train | 67,187 | 35,231 | 7,000 | 10,052 | 14,904 |
+| Validation | 7,371 | 4,655 | 800 | 963 | 953 |
+| Test | 7,085 | 4,326 | 800 | 985 | 974 |
+
+The original DaLAJ train, development and test splits are retained; the development split is named `validation` here. Wikipedia articles are assigned to splits using a seeded hash of the article ID, so an article is assigned to only one split.
 
 ## Fields
 
-| Field | Description |
+| Field | Meaning |
 | --- | --- |
-| `id` | Row identifier |
-| `pair_id` | Links a clean text to the variants derived from it (null for single DaLAJ sentences) |
-| `text` | Swedish text |
-| `score` | Grammaticality target in [0, 1] (constructed, not a human rating) |
-| `label` | `good` or `poor` |
-| `error_types` | DaLAJ error tags, or the synthetic error operations applied |
+| `id` | Unique row identifier |
+| `pair_id` | Identifier shared by related clean and altered examples; null for individual DaLAJ sentences |
+| `text` | Swedish sentence or paragraph |
+| `score` | Constructed target between 0 and 1 |
+| `label` | Broad label: `good` or `poor` |
+| `error_types` | Source error tags or names of synthetic changes |
 | `source` | `dalaj_real`, `dalaj_paragraph`, `wiki_clean` or `wiki_synth` |
 
-## Construction
+## How the examples were prepared
 
-**From DaLAJ-GED-SuperLim 2.0**
+### DaLAJ-GED-Superlim 2.0
 
-- `dalaj_real`: sentences of at least 4 words, with whitespace normalized. The official train/dev/test splits are kept (dev becomes validation). The original binary labels are replaced by constructed scores: correct sentences get 0.96; erroneous sentences are scored by their error tag (P 0.68; S 0.40, M 0.44, L 0.48, O 0.50; two or more tags 0.28).
-- `dalaj_paragraph`: 2-3 DaLAJ sentences from the same split, joined into one text. Clean paragraphs get 0.97; paragraphs containing errors get an interpolated score in [0.15, 0.75].
+The DaLAJ data is accessed through the `dalaj-ged-superlim` configuration of [sprakbanken-se/superlim-2](https://huggingface.co/datasets/sprakbanken-se/superlim-2). Sentences shorter than four words are excluded and whitespace is normalized. The source train, development and test splits are retained.
 
-**From Swedish Wikipedia** (`wikimedia/wikipedia`, dump `20231101.sv`, first of five shards)
+The original binary labels are mapped to continuous targets. Sentences labelled correct receive 0.96. For sentences labelled erroneous, the mapping is 0.68 for punctuation-only errors (`P`), 0.40, 0.44, 0.48 or 0.50 for a single `S`, `M`, `L` or `O` tag, and 0.28 when two or more tags are present. These values are design choices for this project, not scores supplied by the original dataset authors.
 
-- `wiki_clean`: at most one paragraph of 8-160 words per article, with whitespace normalized. Some paragraphs are shortened to their first two sentences. Articles are assigned to splits by a seeded MD5 hash of the article ID, so no article appears in more than one split. Targets are drawn uniformly from [0.95, 0.99].
-- `wiki_synth`: **modified versions of the `wiki_clean` paragraphs.** Each contains 1-4 deliberately introduced grammatical, morphological, syntactic or orthographic errors, generated by rule-based synthetic corruption. The operations are: agreement and confusion-set substitutions (e.g. en/ett, den/det/de, ny/nytt/nya, i/på), verb-form changes, noun-suffix changes, adjacent-word swaps, function-word deletion, word duplication and character typos. **These texts are intentionally ungrammatical, are not authentic Wikipedia content, and must not be attributed to Wikipedia or its authors as written.** The target score is `0.95*exp(-1.18*w/n^0.38)`, clamped to [0.06, 0.88], where `w` is the severity-weighted number of errors and `n` the word count.
-
-## Limitations
-
-- Targets are constructed, not human ratings.
-- Erroneous DaLAJ sentences are longer on average than correct ones, which creates a length shortcut.
-- Some synthetic corruptions still produce grammatical Swedish (e.g. omitting `har` in subordinate clauses). Some corruption operations can overwrite one another, so the error count behind a target can exceed the number of visible errors.
-- A few DaLAJ sentences labelled correct contain errors.
-- The test split was produced by the same pipeline as the training data.
-- Per-row Wikipedia article titles and IDs are not retained in the dataset, so Wikipedia attribution is given at the level of the source dump (below).
-
-## Sources, attribution and license
-
-### DaLAJ-GED-SuperLim 2.0
-
-- Creators: Elena Volodina and Yousuf Ali Mohammed. Publisher: Språkbanken Text, University of Gothenburg.
-- DOI: [10.23695/kxvz-tx42](https://doi.org/10.23695/kxvz-tx42)
-- License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
-- Accessed via the Hugging Face dataset [sprakbanken-se/superlim-2](https://huggingface.co/datasets/sprakbanken-se/superlim-2), config `dalaj-ged-superlim`. DaLAJ-GED is derived from the SweLL-gold learner corpus.
-- **Changes made:** filtered (at least 4 words), whitespace-normalized, original labels replaced by constructed scores, and some sentences combined into multi-sentence paragraphs.
+Additional multi-sentence examples are made by joining two or three sentences from the same split. A paragraph made only from correct sentences receives 0.97. A paragraph that includes learner errors receives a constructed score between 0.15 and 0.75, based on the selected error scores and the number of sentences.
 
 ### Swedish Wikipedia
 
-- Source: Wikipedia contributors, Swedish Wikipedia, provided by the Wikimedia Foundation. Accessed via [wikimedia/wikipedia](https://huggingface.co/datasets/wikimedia/wikipedia) (dump `20231101.sv`).
-- License: text contributed since the Wikimedia Terms of Use update of 7 June 2023 is licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Earlier text is licensed under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) and the GFDL. CC BY-SA 3.0 permits adaptations to be licensed under a later version of the license, including CC BY-SA 4.0. See https://dumps.wikimedia.org/legal.html.
-- **Changes made:** paragraphs were extracted, filtered, whitespace-normalized and sometimes shortened (`wiki_clean`). Copies were then deliberately corrupted with synthetic grammatical errors (`wiki_synth`), as described above.
+The source is the `20231101.sv` dump in [wikimedia/wikipedia](https://huggingface.co/datasets/wikimedia/wikipedia), using the first of its five data shards. Paragraphs are filtered by length and text format, whitespace is normalized, and some paragraphs are shortened to their first two sentences. At most one paragraph is selected from each article. Clean paragraphs receive a target sampled between 0.95 and 0.99.
 
-### Why this dataset is licensed CC BY-SA 4.0
+Copies of these paragraphs are then changed using rule-based operations. The operations include agreement and word-choice substitutions, verb-form changes, noun-ending changes, adjacent-word swaps, function-word deletion, word duplication and character-level typos. Each altered example receives a score based on the number and assigned severity of the changes. The formula is `0.95 * exp(-1.18 * w / n^0.38)`, clipped to the range 0.06–0.88, where `w` is the weighted error count and `n` is the number of words.
 
-1. The `wiki_clean` and `wiki_synth` rows are adaptations of CC BY-SA licensed Wikipedia text. The ShareAlike condition requires adaptations to be shared under the same or a compatible license, so these rows are licensed **CC BY-SA 4.0**.
-2. CC BY 4.0, which covers the DaLAJ-derived rows, has no ShareAlike condition. It permits adapted material to be shared under another license, provided attribution is kept, changes are indicated, and recipients are not prevented from complying with CC BY 4.0. Distributing the DaLAJ-derived rows as part of a CC BY-SA 4.0 dataset is therefore permitted.
-3. Unmodified DaLAJ material remains available from its creators under the original CC BY 4.0 license. The CC BY-SA 4.0 license of this dataset does not restrict that.
-4. Anyone reusing this dataset must attribute DaLAJ-GED-SuperLim 2.0 and Swedish Wikipedia as above, indicate any further changes, and share adaptations under CC BY-SA 4.0.
+The altered examples (`wiki_synth`) are synthetic text. They are not original Wikipedia passages and should not be attributed to Wikipedia contributors as written.
 
-This licensing summary is the dataset author's reading of the source licenses and is not legal advice.
+## Limitations
+
+- The target values are constructed, not human judgements. Their scale reflects the rules chosen for this project.
+- DaLAJ examples labelled as erroneous are longer on average than examples labelled correct, which can create a length-related shortcut.
+- Some synthetic changes do not make a sentence ungrammatical. Other changes can overlap, so the number of operations used to create an example may differ from the number of visible errors.
+- A small number of DaLAJ sentences labelled correct contain errors.
+- The test split uses the same construction process as the training data. It is not an independently collected benchmark.
+- The dataset does not retain the original Wikipedia article title or ID for each row. Wikipedia attribution is therefore provided for the source dump as a whole.
+
+## Sources and attribution
+
+### DaLAJ-GED-Superlim 2.0
+
+- Creators: Elena Volodina and Yousuf Ali Mohammed.
+- Publisher: Språkbanken Text, University of Gothenburg.
+- DOI: [10.23695/kxvz-tx42](https://doi.org/10.23695/kxvz-tx42).
+- Source license: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Accessed through [sprakbanken-se/superlim-2](https://huggingface.co/datasets/sprakbanken-se/superlim-2), configuration `dalaj-ged-superlim`.
+
+The DaLAJ examples in this dataset have been filtered, whitespace-normalized and assigned new target scores. Some sentences have also been combined into paragraphs. These changes are described above.
+
+### Swedish Wikipedia
+
+- Source: Wikipedia contributors, Swedish Wikipedia, accessed through [wikimedia/wikipedia](https://huggingface.co/datasets/wikimedia/wikipedia), dump `20231101.sv`.
+- Wikipedia text is made available under the applicable Creative Commons Attribution-ShareAlike and GNU Free Documentation License terms. See the [Wikimedia dump licensing information](https://dumps.wikimedia.org/legal.html).
+
+The selected paragraphs were filtered and normalized. Some were shortened, and synthetic altered copies were generated from them. The altered copies should be understood as derived examples, not as text written by Wikipedia contributors.
+
+### Dataset license
+
+The dataset is published with the `CC BY-SA 4.0` license metadata. The source materials have their own terms and attribution requirements; users should review the original source licenses and the changes described here before reusing the dataset. DaLAJ-GED-Superlim 2.0 is attributed to its creators and publisher, and Swedish Wikipedia is attributed to its contributors and source dump.

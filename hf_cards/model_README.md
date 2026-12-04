@@ -17,57 +17,79 @@ tags:
 
 # Swedish Grammaticality Scorer
 
-Fine-tuned `KB/bert-base-swedish-cased` that assigns Swedish text a continuous grammaticality score in `[0, 1]` (higher means more grammatical).
+This model estimates how grammatically well formed a piece of Swedish text is. It returns a score between 0 and 1; higher scores indicate closer agreement with the patterns labelled as well formed in the training data. The score is an estimate, not a human judgement.
 
-- **Architecture:** `BertForSequenceClassification` with a single output (`num_labels=1`). The score is `sigmoid(logit)`.
-- **Parameters:** 124,691,713.
-- **Code, training and evaluation:** https://github.com/vemulayagnitha05/swedish-grammar-score
-- **Training data:** https://huggingface.co/datasets/vemulayagnitha05/swedish-grammar-score-data
+## Model details
 
-## Usage
+- **Base model:** `KB/bert-base-swedish-cased`
+- **Architecture:** `BertForSequenceClassification` with one output unit (`num_labels=1`)
+- **Output:** sigmoid applied to the model logit
+- **Parameter count:** 124,691,713
+- **Training code:** https://github.com/vemulayagnitha05/swedish-grammar-score
+- **Training dataset:** https://huggingface.co/datasets/vemulayagnitha05/swedish-grammar-score-data
+
+## Use the model
 
 ```python
 import torch
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-repo = "vemulayagnitha05/swedish-grammar-score"
-tok = AutoTokenizer.from_pretrained(repo)
-model = AutoModelForSequenceClassification.from_pretrained(repo).eval()
+model_id = "vemulayagnitha05/swedish-grammar-score"
+tokenizer = AutoTokenizer.from_pretrained(model_id)
+model = AutoModelForSequenceClassification.from_pretrained(model_id)
+model.eval()
 
-texts = ["Jag heter Anna och jag bor i Stockholm.", "Jag har inte några pengar men jag vill köpa en ny bil igår."]
+texts = [
+    "Jag heter Anna och bor i Stockholm.",
+    "Jag har inte några pengar men jag vill köpa en ny bil igår.",
+]
+
+inputs = tokenizer(
+    texts,
+    padding=True,
+    truncation=True,
+    max_length=256,
+    return_tensors="pt",
+)
 with torch.inference_mode():
-    enc = tok(texts, padding=True, truncation=True, max_length=256, return_tensors="pt")
-    scores = torch.sigmoid(model(**enc).logits.squeeze(-1)).tolist()
-print(scores)
+    logits = model(**inputs).logits.squeeze(-1)
+    scores = torch.sigmoid(logits).tolist()
+
+for text, score in zip(texts, scores):
+    print(f"{score:.3f}\t{text}")
 ```
 
-For JSONL batch scoring, with windowing for inputs longer than 512 tokens, use `predict.py` from the GitHub repository:
+For JSONL files, use the command-line interface in the GitHub repository:
 
 ```bash
 python predict.py --input test.jsonl --output scores.jsonl
 ```
 
+The script handles long inputs by splitting them into overlapping windows. The example above truncates each input to 256 tokens.
+
 ## Training
 
-Two epochs with soft binary cross-entropy against continuous targets, plus an in-batch pairwise margin ranking loss (λ = 0.35). AdamW, lr 3e-5, cosine schedule, effective batch 32, maximum length 256, seed 42. The training set is a 32,000-row sample of the dataset's training split. See `training_summary.json` and the paper in the GitHub repository.
+The released checkpoint was fine-tuned for two epochs on a 32,000-example sample from the training split. The objective combines soft binary cross-entropy against continuous targets with an in-batch pairwise margin loss (weight 0.35). The run used AdamW with a learning rate of `3e-5`, a cosine schedule, an effective batch size of 32, maximum sequence length of 256 and seed 42. The training code and full settings are in the GitHub repository.
 
-## Evaluation (held-out test split, 7,085 rows)
+## Evaluation
 
-| Spearman | ROC-AUC | MAE |
+The following results are on the project's held-out test split (7,085 examples). The targets are constructed from source labels and synthetic corruption rules; they are not human ratings.
+
+| Spearman correlation | ROC-AUC | Mean absolute error |
 | ---: | ---: | ---: |
 | 0.7524 | 0.9433 | 0.0932 |
 
-Targets are constructed (DaLAJ error-tag mappings and synthetic corruption scores), not human ratings. See the limitations below.
-
 ## Limitations
 
-- Scores reflect agreement with a constructed labelling scheme, and may not transfer to differently annotated data.
-- Erroneous learner sentences in the training data are longer on average than correct ones, so the model may partly rely on text length.
-- Synthetic corruptions contain some label noise, including corruptions that are still grammatical.
-- Semantic or collocational errors in well-formed sentences, and typos in rare proper nouns, are often missed.
-- Trained on inputs of at most 256 tokens; behaviour on long documents is less validated.
-- Single training seed.
+- The scores reflect the dataset's constructed target values and may not transfer to a different annotation scheme.
+- Learner sentences labelled as erroneous are longer on average than correct sentences. The model may partly use length as a signal.
+- Some synthetic changes produce grammatical Swedish, so the training labels contain noise.
+- The model can miss semantic or collocational problems and spelling errors in uncommon proper nouns.
+- Training used a maximum sequence length of 256 tokens. Long-document performance has not been evaluated separately.
+- The reported experiment used one random seed.
 
 ## Data and licensing
 
-Trained on DaLAJ-GED-Superlim 2.0 (Språkbanken Text, CC BY 4.0, doi:10.23695/kxvz-tx42) and Swedish Wikipedia text (CC BY-SA) with synthetic corruptions. The base model `KB/bert-base-swedish-cased` (KBLab, National Library of Sweden) does not declare a license on its model card. **No license is declared for this fine-tuned model until the base model's terms are confirmed.**
+The training data combines DaLAJ-GED-Superlim 2.0 from Språkbanken Text (DOI: 10.23695/kxvz-tx42) and Swedish Wikipedia text with rule-based corruptions. See the dataset card for source details and attribution.
+
+The base model, `KB/bert-base-swedish-cased`, does not state a license in its Hugging Face model card. No license is declared for this fine-tuned model until the base model's terms are confirmed.

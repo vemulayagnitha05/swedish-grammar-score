@@ -32,7 +32,7 @@ def set_seed(seed: int = SEED) -> None:
 
 
 def get_device() -> torch.device:
-    """Select the fastest available accelerator (CUDA, Apple MPS, or CPU)."""
+    """Select the fastest available accelerator (CUDA, MPS, or CPU)."""
     if torch.cuda.is_available():
         return torch.device("cuda")
     if torch.backends.mps.is_available():
